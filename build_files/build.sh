@@ -40,5 +40,9 @@ systemctl --global enable tvlauncher-ui-update.service tvlauncher-ui-dev.service
 # Only runs once someone has set it up (ConditionPathExists in the unit).
 systemctl --global enable tv-connector.service
 
+### SSH, keys only (system_files/etc/ssh/sshd_config.d/40-tvlauncher.conf), so a
+### desktop can copy game builds to the TV. Bazzite ships it switched off.
+systemctl enable sshd.service
+
 ### Record what this image is, shown in Settings > About
 echo "tv-os $(date -u +%Y-%m-%d) on $(rpm -E %fedora 2>/dev/null | sed 's/^/Fedora /')" > /usr/share/tvlauncher/image-version
