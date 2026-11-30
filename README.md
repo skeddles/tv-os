@@ -124,6 +124,27 @@ journalctl --user -u tvlauncher-ui-dev -f     # Vite dev server
 systemctl --user restart tvlauncher-ui-dev    # restart the live UI server
 ```
 
+## Testing your own games
+
+Game builds from a desktop (a Linux export, or a Windows `.exe` that runs through
+Wine) are copied to the TV over SSH and show up in Games > Your games, newest
+build first, with the time it landed.
+
+- SSH is on in this image, **keys only** (`/etc/ssh/sshd_config.d/40-tvlauncher.conf`):
+  a password never works. Allowed keys go in `~/.ssh/authorized_keys` on the TV.
+- From the desktop, copy the exported folder, then hand it to the launcher:
+
+  ```
+  ssh tv "rm -rf ~/.cache/tvgame-upload/emerald-city && mkdir -p ~/.cache/tvgame-upload"
+  scp -r build\linux tv:.cache/tvgame-upload/emerald-city
+  ssh tv tvlauncher-add-game emerald-city "Emerald City"
+  ```
+
+  `tvlauncher-add-game --remove emerald-city` takes it off the TV.
+- Builds go to the itch app's apps folder as `dev-<id>/` with a `tvgame.json`,
+  because the shell already starts games from there (launch kind `itch-game`),
+  with the controller handed to the game.
+
 ## Developing
 
 ```sh
