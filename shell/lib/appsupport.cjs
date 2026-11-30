@@ -120,6 +120,11 @@ function controllerNodes() {
 
 /** PIDs of a running Flatpak app (systemd puts each in an app-flatpak-<id>-<n>.scope). */
 function flatpakPids(appId) {
+  return groupPids(`app-flatpak-${appId}-`)
+}
+
+/** PIDs whose cgroup path contains `marker` (e.g. a scope's "<unit>.scope"). */
+function groupPids(marker) {
   const pids = []
   let entries = []
   try {
@@ -127,7 +132,6 @@ function flatpakPids(appId) {
   } catch {
     return pids
   }
-  const marker = `app-flatpak-${appId}-`
   for (const e of entries) {
     if (!/^\d+$/.test(e)) continue
     try {
@@ -180,10 +184,15 @@ function flatpakMainPid(appId) {
 /** PIDs of the app's processes that have a controller device open. */
 function controllerReaders(appId) {
   if (isBrowser(appId)) return []
+  return readersAmong(flatpakPids(appId))
+}
+
+/** Of these PIDs, the ones that have a controller device open. */
+function readersAmong(pids) {
   const nodes = controllerNodes()
   if (nodes.size === 0) return []
   const out = []
-  for (const pid of flatpakPids(appId)) {
+  for (const pid of pids) {
     let fds = []
     try {
       fds = fs.readdirSync(`/proc/${pid}/fd`)
@@ -230,6 +239,8 @@ module.exports = {
   isOwnProgram,
   isBrowser,
   flatpakPids,
+  groupPids,
+  readersAmong,
   KNOWN_CONTROLLER_APPS,
   NEVER_MOUSE_APPS,
   neverMouse,

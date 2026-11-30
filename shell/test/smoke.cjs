@@ -189,6 +189,31 @@ const osu = require('../lib/osupdate.cjs')
   fs.rmSync(tmp, { recursive: true })
 }
 
+// ---- your game builds (~/Games/Dev): which program, and the command ----
+{
+  const devGame = require('../lib/devgame.cjs')
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-'))
+  const game = path.join(tmp, 'emerald-city')
+  fs.mkdirSync(game)
+  fs.writeFileSync(path.join(game, 'EmeraldCity.exe'), Buffer.concat([Buffer.from('MZ'), Buffer.alloc(100)]))
+  let t = devGame.findTarget('emerald-city', tmp)
+  let c = devGame.command(t, 'tvgame-emerald-city-1')
+  assert.equal(c.cmd, 'systemd-run')
+  assert.deepEqual(c.args.slice(-3), ['--', 'umu-run', t.path])
+  assert.ok(c.args.includes('--unit=tvgame-emerald-city-1'))
+  assert.equal(c.env.WINEPREFIX, devGame.WINE_PREFIX)
+  fs.writeFileSync(path.join(game, 'EmeraldCity.x86_64'), Buffer.concat([Buffer.from([0x7f]), Buffer.from('ELF'), Buffer.alloc(100)]))
+  t = devGame.findTarget('emerald-city', tmp)
+  c = devGame.command(t, 'u')
+  assert.equal(t.kind, 'linux')
+  assert.equal(c.args.at(-1), t.path)
+  assert.equal(c.args.at(-2), '--')
+  assert.throws(() => devGame.findTarget('../etc', tmp), /bad game id/)
+  assert.throws(() => devGame.findTarget('Emerald City', tmp), /bad game id/)
+  assert.throws(() => devGame.findTarget('gone', tmp), /no longer on the TV/)
+  fs.rmSync(tmp, { recursive: true })
+}
+
 // ---- Steam's windows (xwininfo -root -tree output, as seen on the TV) ----
 {
   const steamui = require('../lib/steamui.cjs')
