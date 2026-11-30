@@ -36,6 +36,7 @@ const { OsUpdate } = require('./lib/osupdate.cjs')
 const pointerPrefs = require('./lib/pointerprefs.cjs')
 const { Plex } = require('./lib/plex.cjs')
 const itchGame = require('./lib/itchgame.cjs')
+const devGame = require('./lib/devgame.cjs')
 const display = require('./lib/display.cjs')
 const { startControlServer } = require('./lib/control.cjs')
 
@@ -310,17 +311,27 @@ function hideWeb() {
 // ---------- native apps ----------
 
 /** opts.key / opts.usesController: for a game run inside another app's Flatpak
- *  (itch games), so it gets its own mouse mode setting. */
+ *  (itch games), so it gets its own mouse mode setting.
+ *  opts.group: for a program that isn't a Flatpak app (appId null), the marker
+ *  in its processes' cgroup path ("<unit>.scope") that tells which are its.
+ *  opts.cwd / opts.env: where it starts, and extra environment. */
 function spawnApp(cmd, args, label, appId, opts = {}) {
-  const child = spawnClean(cmd, args, { detached: true, stdio: 'ignore', env: process.env })
+  const child = spawnClean(cmd, args, {
+    detached: true,
+    stdio: 'ignore',
+    env: { ...process.env, ...(opts.env || {}) },
+    ...(opts.cwd ? { cwd: opts.cwd } : {}),
+  })
   child.unref()
-  const app = { child, label, appId, started: Date.now(), seen: false, starterExited: false }
+  const group = opts.group || null
+  const app = { child, label, appId, group, started: Date.now(), seen: false, starterExited: false }
   native = app
   setFront({
     kind: 'native',
     key: opts.key || `flatpak:${appId}`,
     label,
     appId,
+    group,
     usesController: opts.usesController ?? support.knownControllerApp(appId),
   })
   if (!opts.key) checkAppStream(appId)
@@ -342,11 +353,17 @@ function appClosed(app) {
   log(`${app.label} closed`)
 }
 
+/** The processes of a native app: its Flatpak's, or its own scope's. */
+function appPids(app) {
+  if (app.group) return support.groupPids(app.group)
+  return app.appId ? support.flatpakPids(app.appId) : []
+}
+
 setInterval(() => {
   watchSteam()
   const app = native
-  if (!app || !app.appId) return
-  const running = support.flatpakPids(app.appId).length > 0
+  if (!app || !(app.appId || app.group)) return
+  const running = appPids(app).length > 0
   if (running) {
     app.seen = true
   } else if (app.seen) {
@@ -530,6 +547,31 @@ function closeApp(appId) {
   }, 250)
 }
 
+/** Close a program that runs in its own scope (your game builds): SIGTERM to
+ *  all its processes, SIGKILL to what's left after 5 s. */
+function closeGroup(app) {
+  const signal = (sig) => {
+    for (const pid of support.groupPids(app.group)) {
+      try {
+        process.kill(Number(pid), sig)
+      } catch {
+        /* gone */
+      }
+    }
+  }
+  signal('SIGTERM')
+  log(`closing ${app.label}`)
+  const started = Date.now()
+  const t = setInterval(() => {
+    if (support.groupPids(app.group).length === 0) return clearInterval(t)
+    if (Date.now() - started > 5000) {
+      clearInterval(t)
+      log(`${app.label} didn't quit in time; stopping it`)
+      signal('SIGKILL')
+    }
+  }, 250)
+}
+
 /** Xbox button / "home": leave the keyboard, hide a web layer, or close the native app in front. */
 function goHome() {
   if (typing) {
@@ -539,6 +581,10 @@ function goHome() {
   if (hideWeb()) return
   if (front.kind === 'steam') {
     homeFromSteam()
+    return
+  }
+  if (native && native.group) {
+    closeGroup(native)
     return
   }
   if (native && native.appId) {
@@ -590,7 +636,8 @@ function setFront(f) {
  *  running behind the launcher), and back to the App size after. The launcher
  *  cancels the scale with its zoom, so it looks the same either way. */
 function gameScreen() {
-  return Boolean(steamApp) || front.kind === 'steam' || String(front.key || '').startsWith('itch-game:')
+  const key = String(front.key || '')
+  return Boolean(steamApp) || front.kind === 'steam' || key.startsWith('itch-game:') || key.startsWith('dev-game:')
 }
 
 function updateGameScreen() {
@@ -664,12 +711,12 @@ async function checkAppStream(appId) {
 // (The itch app itself, being Chromium-based, opens the controller too; treating
 // that like a game took away the mouse needed to use it, Nov 2026.)
 setInterval(() => {
-  if (front.kind !== 'native' || !front.appId) return
-  const readers = support.controllerReaders(front.appId)
+  if (front.kind !== 'native' || !(front.appId || front.group)) return
+  const readers = front.group ? support.readersAmong(support.groupPids(front.group)) : support.controllerReaders(front.appId)
   if (readers.length && !front.usesController) {
     log(`${front.label} opened the controller itself; no mouse mode needed`)
     front.usesController = true
-    support.rememberControllerApp(front.appId)
+    if (front.appId) support.rememberControllerApp(front.appId)
     updateMouse()
   }
   const gameRunning = readers.some((pid) => {
@@ -930,6 +977,23 @@ async function launch(target, label) {
       log(`${label}: starting ${t.kind === 'windows' ? 'with Wine ' : ''}${t.path}`)
       spawnApp('flatpak', itchGame.flatpakArgs(t), label, itchGame.ITCH_APP, {
         key: `itch-game:${target.folder}`,
+        usesController: true, // a game: no mouse mode unless you turn it on (View + X)
+      })
+      return
+    }
+    case 'dev-game': {
+      // One of your own builds in ~/Games/Dev (lib/devgame.cjs)
+      const id = String(target.id || '')
+      const t = devGame.findTarget(id)
+      const unit = `tvgame-${id}-${Date.now()}`
+      const c = devGame.command(t, unit)
+      log(`${label}: starting ${t.kind === 'windows' ? 'with umu-run (Proton) ' : ''}${t.path}`)
+      if (t.kind === 'windows') send({ type: 'notice', message: `Starting ${label}… (the first Windows game can take a few minutes)` })
+      spawnApp(c.cmd, c.args, label, null, {
+        key: `dev-game:${id}`,
+        group: `${unit}.scope`,
+        cwd: t.dir,
+        env: c.env,
         usesController: true, // a game: no mouse mode unless you turn it on (View + X)
       })
       return

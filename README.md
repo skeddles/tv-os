@@ -141,9 +141,12 @@ build first, with the time it landed.
   ```
 
   `tvlauncher-add-game --remove emerald-city` takes it off the TV.
-- Builds go to the itch app's apps folder as `dev-<id>/` with a `tvgame.json`,
-  because the shell already starts games from there (launch kind `itch-game`),
-  with the controller handed to the game.
+- Builds go to `~/Games/Dev/<id>/` with a `tvgame.json` naming them; nothing
+  depends on the itch app. The shell starts one with launch kind `dev-game`
+  (`shell/lib/devgame.cjs`): a Linux build as is, a Windows `.exe` through
+  `umu-run` (Proton outside Steam, in Bazzite; the first one downloads Proton,
+  so it takes a few minutes). Each runs in its own systemd scope, which is how
+  the shell knows when it closed and how the Xbox button closes it.
 
 ## Developing
 

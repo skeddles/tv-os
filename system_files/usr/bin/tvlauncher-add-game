@@ -7,13 +7,13 @@
 #
 #   tvlauncher-add-game --remove emerald-city     takes it off the TV
 #
-# The game goes to the itch app's apps folder as dev-<id>, where the launcher
-# starts games from (a Linux build as is, a Windows .exe through Wine), with a
-# tvgame.json that marks it as yours. The old build is swapped out in one step,
-# so the launcher never sees half a game.
+# The game goes to ~/Games/Dev/<id>, with a tvgame.json that names it. The
+# launcher starts it from there (a Linux build as is, a Windows .exe through
+# umu-run). The old build is swapped out in one step, so the launcher never
+# sees half a game.
 set -euo pipefail
 
-APPS="$HOME/.var/app/io.itch.itch/config/itch/apps"
+GAMES="$HOME/Games/Dev"
 UPLOADS="$HOME/.cache/tvgame-upload"
 
 usage() {
@@ -24,7 +24,7 @@ valid() { [[ "$1" =~ ^[a-z0-9][a-z0-9-]{0,50}$ ]] || { echo "id must be lowercas
 
 if [[ "${1:-}" == "--remove" ]]; then
   id="${2:-}"; [[ -n "$id" ]] || usage; valid "$id"
-  rm -rf -- "$APPS/dev-$id" "$APPS/.dev-$id.old"
+  rm -rf -- "$GAMES/$id" "$GAMES/.$id.old"
   echo "removed $id"
   exit 0
 fi
@@ -32,7 +32,7 @@ fi
 id="${1:-}"; [[ -n "$id" ]] || usage; valid "$id"
 name="${2:-$id}"
 src="$UPLOADS/$id"
-dst="$APPS/dev-$id"
+dst="$GAMES/$id"
 [[ -d "$src" ]] || { echo "nothing uploaded: copy the build to ~/.cache/tvgame-upload/$id first" >&2; exit 1; }
 if ! find "$src" -maxdepth 2 -type f \( -name '*.x86_64' -o -name '*.x86' -o -name '*.exe' -o -name '*.AppImage' \) | grep -q .; then
   echo "no game program (.x86_64 or .exe) in the upload" >&2
@@ -43,9 +43,9 @@ fi
 find "$src" -maxdepth 2 -type f \( -name '*.x86_64' -o -name '*.x86' -o -name '*.sh' -o -name '*.AppImage' \) -exec chmod +x {} +
 python3 -c 'import json, sys; json.dump({"name": sys.argv[2]}, open(sys.argv[1], "w"))' "$src/tvgame.json" "$name"
 
-mkdir -p "$APPS"
-rm -rf -- "$APPS/.dev-$id.old"
-[[ -e "$dst" ]] && mv -- "$dst" "$APPS/.dev-$id.old"
+mkdir -p "$GAMES"
+rm -rf -- "$GAMES/.$id.old"
+[[ -e "$dst" ]] && mv -- "$dst" "$GAMES/.$id.old"
 mv -- "$src" "$dst"
-rm -rf -- "$APPS/.dev-$id.old"
+rm -rf -- "$GAMES/.$id.old"
 echo "ok: $name is in Games > Your games on the TV"
