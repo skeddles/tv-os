@@ -40,6 +40,7 @@ const devGame = require('./lib/devgame.cjs')
 const display = require('./lib/display.cjs')
 const { startControlServer } = require('./lib/control.cjs')
 
+const HEROIC_APP = 'com.heroicgameslauncher.hgl'
 const DEV_URL = process.env.TVLAUNCHER_DEV_URL || 'http://localhost:5173/'
 const FALLBACK_URL = 'tvapp://ui/index.html'
 const MAX_WEB_LAYERS = 3
@@ -629,7 +630,7 @@ function setFront(f) {
   updateGameScreen()
 }
 
-/** Games through Steam (Proton) and itch games run under Xwayland, which at the
+/** Games through Steam (Proton), itch and Heroic (Epic) run under Xwayland, which at the
  *  App size scale (200%) offers them only 960x540: Sonic Generations' settings
  *  then didn't match ("does not match your current hardware") and games render
  *  at half resolution. So the screen goes to scale 1 while one is open (or left
@@ -637,7 +638,7 @@ function setFront(f) {
  *  cancels the scale with its zoom, so it looks the same either way. */
 function gameScreen() {
   const key = String(front.key || '')
-  return Boolean(steamApp) || front.kind === 'steam' || key.startsWith('itch-game:') || key.startsWith('dev-game:')
+  return Boolean(steamApp) || front.kind === 'steam' || key.startsWith('itch-game:') || key.startsWith('dev-game:') || key.startsWith('heroic-game:')
 }
 
 function updateGameScreen() {
@@ -969,7 +970,14 @@ async function launch(target, label) {
       return
     case 'flatpak':
       if (!flatpak.VALID_ID.test(target.appId)) throw new Error('bad app id')
-      spawnApp('flatpak', ['run', target.appId, ...(Array.isArray(target.args) ? target.args.map(String) : [])], label, target.appId)
+      {
+        const args = Array.isArray(target.args) ? target.args.map(String) : []
+        // An Epic game started through Heroic (no Heroic window): a game, not
+        // the Heroic app, for mouse mode and the screen scale
+        const game = target.appId === HEROIC_APP ? args.find((a) => a.startsWith('heroic://launch')) : null
+        const opts = game ? { key: `heroic-game:${game}`, usesController: true } : {}
+        spawnApp('flatpak', ['run', target.appId, ...args], label, target.appId, opts)
+      }
       return
     case 'itch-game': {
       // A game installed by the itch app, started without the itch app's window
